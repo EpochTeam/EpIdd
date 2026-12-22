@@ -1,0 +1,81 @@
+;
+; EpIdd.inf - EpIdd virtual display (IddCx, UMDF 2)
+;
+; Windows 10 1809 / Windows Server 2019 (build 17763) and later.
+;
+
+[Version]
+PnpLockdown=1
+Signature="$Windows NT$"
+ClassGUID={4D36E968-E325-11CE-BFC1-08002BE10318}
+Class=Display
+ClassVer=2.0
+Provider=%ManufacturerName%
+CatalogFile=EpIdd.cat
+DriverVer= ; stamped by stampinf at build time
+
+[Manufacturer]
+%ManufacturerName%=Standard,NT$ARCH$.10.0...17763
+
+[Standard.NT$ARCH$.10.0...17763]
+%DeviceName%=EpIdd_Install, Root\EpIdd
+
+[SourceDisksNames]
+1=%DiskName%
+
+[SourceDisksFiles]
+EpIdd.dll=1
+
+[DestinationDirs]
+UMDriverCopy=12,UMDF ; %SystemRoot%\System32\drivers\UMDF
+
+[UMDriverCopy]
+EpIdd.dll
+
+; =================== UMDF device ===================
+
+[EpIdd_Install.NT]
+CopyFiles=UMDriverCopy
+
+[EpIdd_Install.NT.hw]
+AddReg=EpIdd_HardwareDeviceSettings
+
+[EpIdd_HardwareDeviceSettings]
+HKR,,"UpperFilters",%REG_MULTI_SZ%,"IndirectKmd"
+; Own WUDFHost process instead of a pooled one (required from IddCx 1.9).
+HKR,"WUDF","DeviceGroupId",%REG_SZ%,"EpIddGroup"
+; Only SYSTEM and Administrators may open the control interface.
+HKR,,"Security",,"D:P(A;;GA;;;SY)(A;;GA;;;BA)"
+
+[EpIdd_Install.NT.Services]
+; Explicit reflector service instead of Include/Needs=WUDFRD.NT so the INF
+; does not depend on how a given Windows build ships WUDFRD.inf.
+AddService=WUDFRd,0x000001fa,WUDFRD_ServiceInstall
+
+[WUDFRD_ServiceInstall]
+DisplayName=%WudfRdDisplayName%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%12%\WUDFRd.sys
+
+[EpIdd_Install.NT.Wdf]
+UmdfService=EpIdd,EpIdd_UmdfInstall
+UmdfServiceOrder=EpIdd
+UmdfKernelModeClientPolicy=AllowKernelModeClients
+
+[EpIdd_UmdfInstall]
+UmdfLibraryVersion=$UMDFVERSION$
+ServiceBinary=%12%\UMDF\EpIdd.dll
+UmdfExtensions=IddCx0102
+
+; =================== Strings ===================
+
+[Strings]
+ManufacturerName="EpochTeam"
+DiskName="EpIdd Installation Disk"
+DeviceName="EpIdd Virtual Display Adapter"
+WudfRdDisplayName="Windows Driver Foundation - User-mode Driver Framework Reflector"
+
+REG_MULTI_SZ=0x00010000
+REG_SZ=0x00000000

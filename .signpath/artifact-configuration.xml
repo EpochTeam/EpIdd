@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for the EpIdd-unsigned GitHub artifact
+  (layout produced by the "Stage package" step in .github/workflows/build.yml).
+  Paste this into the project's artifact configuration in SignPath; this copy
+  is kept for review only.
+
+  Signing EpIdd.dll after Inf2Cat is fine: the catalog stores the PE
+  Authenticode hash, which excludes the signature itself.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <directory path="EpIdd">
+      <pe-file path="EpIdd.dll">
+        <authenticode-sign />
+      </pe-file>
+      <catalog-file path="EpIdd.cat">
+        <authenticode-sign />
+      </catalog-file>
+    </directory>
+    <pe-file path="epiddctl.exe">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

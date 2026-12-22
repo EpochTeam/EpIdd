@@ -1,0 +1,127 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Same image Microsoft's Windows-driver-samples CI uses: VS 2026 with the
+    # WDK extension (WindowsUserModeDriver10.0 toolset). Headers and libraries
+    # come from the NuGet WDK in packages.config.
+    runs-on: windows-2025-vs2026
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compute version
+        id: version
+        shell: pwsh
+        run: |
+          # Tags vMAJOR.MINOR.PATCH -> MAJOR.MINOR.PATCH.RUN; anything else -> 0.0.0.RUN.
+          $base = '0.0.0'
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $base = $env:GITHUB_REF_NAME.Substring(1)
+            if ($base -notmatch '^\d+\.\d+\.\d+$') {
+              throw "Tag must look like vMAJOR.MINOR.PATCH, got '$env:GITHUB_REF_NAME'"
+            }
+          }
+          "version=$base.$env:GITHUB_RUN_NUMBER" >> $env:GITHUB_OUTPUT
+
+      - name: Restore WDK/SDK packages
+        run: nuget restore packages.config -PackagesDirectory packages
+
+      - uses: microsoft/setup-msbuild@v3
+
+      - name: Build
+        run: >
+          msbuild EpIdd.sln /m /v:minimal
+          /p:Configuration=Release /p:Platform=x64
+          /p:EpIddVersion=${{ steps.version.outputs.version }}
+
+      - name: Stage package
+        shell: pwsh
+        run: |
+          $out = 'build\x64\Release'
+          New-Item -ItemType Directory -Force dist\EpIdd | Out-Null
+          foreach ($f in 'EpIdd.inf', 'EpIdd.dll', 'EpIdd.cat') {
+            $src = Join-Path "$out\EpIdd" $f
+            if (-not (Test-Path $src)) { throw "Missing $src" }
+            # Explicit destination name: Inf2Cat may write the catalog in lower case.
+            Copy-Item $src "dist\EpIdd\$f"
+          }
+          Copy-Item "$out\epiddctl.exe" dist\
+          Copy-Item LICENSE, README.md dist\
+          Get-ChildItem -Recurse dist | Format-Table FullName, Length
+
+      - name: Upload unsigned package
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: EpIdd-unsigned
+          path: dist/
+          if-no-files-found: error
+
+  sign:
+    # Only tagged releases go to SignPath. Configure in the repository settings:
+    #   secret   SIGNPATH_API_TOKEN
+    #   variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG,
+    #             SIGNPATH_SIGNING_POLICY_SLUG, SIGNPATH_ARTIFACT_CONFIGURATION_SLUG
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2025
+    permissions:
+      contents: write  # create the GitHub release
+      actions: read    # SignPath downloads the artifact and checks the job
+    steps:
+      - name: Submit signing request
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.artifact-id }}
+          wait-for-completion: true
+          # Release signing needs a manual approval in SignPath.
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: Verify signatures
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          & $signtool verify /pa /v signed\EpIdd\EpIdd.cat
+          if ($LASTEXITCODE) { throw 'EpIdd.cat signature invalid' }
+          & $signtool verify /pa /v signed\EpIdd\EpIdd.dll signed\epiddctl.exe
+          if ($LASTEXITCODE) { throw 'binary signature invalid' }
+          # The signed DLL must still match the hash recorded in the catalog.
+          & $signtool verify /pa /c signed\EpIdd\EpIdd.cat signed\EpIdd\EpIdd.dll
+          if ($LASTEXITCODE) { throw 'EpIdd.dll does not match EpIdd.cat' }
+
+      - name: Upload signed package
+        uses: actions/upload-artifact@v7
+        with:
+          name: EpIdd-${{ needs.build.outputs.version }}
+          path: signed/
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "EpIdd-$env:GITHUB_REF_NAME-x64.zip"
+          Compress-Archive -Path signed\* -DestinationPath $zip
+          gh release create $env:GITHUB_REF_NAME $zip --repo $env:GITHUB_REPOSITORY --generate-notes

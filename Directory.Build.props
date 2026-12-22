@@ -1,0 +1,14 @@
+<Project>
+  <!-- Use the NuGet WDK/SDK (see packages.config) when restored. Only the
+       driver project needs the WDK; epiddctl just uses the SDK. -->
+  <PropertyGroup>
+    <EpIddPackages>$(MSBuildThisFileDirectory)packages\</EpIddPackages>
+    <EpIddKitVersion>10.0.28000.3231</EpIddKitVersion>
+  </PropertyGroup>
+  <Import Project="$(EpIddPackages)Microsoft.Windows.WDK.x64.$(EpIddKitVersion)\build\native\Microsoft.Windows.WDK.x64.props"
+          Condition="Exists('$(EpIddPackages)Microsoft.Windows.WDK.x64.$(EpIddKitVersion)\build\native\Microsoft.Windows.WDK.x64.props') and '$(Platform)' == 'x64' and '$(MSBuildProjectName)' == 'EpIdd'" />
+  <Import Project="$(EpIddPackages)Microsoft.Windows.SDK.CPP.x64.$(EpIddKitVersion)\build\native\Microsoft.Windows.SDK.cpp.x64.props"
+          Condition="Exists('$(EpIddPackages)Microsoft.Windows.SDK.CPP.x64.$(EpIddKitVersion)\build\native\Microsoft.Windows.SDK.cpp.x64.props') and '$(Platform)' == 'x64'" />
+  <Import Project="$(EpIddPackages)Microsoft.Windows.SDK.CPP.$(EpIddKitVersion)\build\native\Microsoft.Windows.SDK.cpp.props"
+          Condition="Exists('$(EpIddPackages)Microsoft.Windows.SDK.CPP.$(EpIddKitVersion)\build\native\Microsoft.Windows.SDK.cpp.props')" />
+</Project>
