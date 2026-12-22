@@ -40,6 +40,11 @@ jobs:
         run: nuget restore packages.config -PackagesDirectory packages
 
       - uses: microsoft/setup-msbuild@v3
+        with:
+          # 64-bit MSBuild, like Visual Studio. With the 32-bit one the WDK
+          # targets look for stampinf/drvcat under bin\x86, which the NuGet
+          # WDK does not ship.
+          msbuild-architecture: x64
 
       - name: Build
         run: >

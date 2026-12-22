@@ -17,16 +17,21 @@ EpIdd 是一个 Windows 虚拟显示器驱动（IddCx 间接显示驱动，UMDF 
 
 ## 构建
 
-需要 Visual Studio 2022/2026，勾选 **Desktop development with C++**，并在 Individual components 里加上 **Windows Driver Kit**（提供 `WindowsUserModeDriver10.0` 平台工具集）。头文件和库可以用本机安装的 WDK，也可以用 NuGet：
+需要 Visual Studio 2022/2026，勾选 **Desktop development with C++**，并在 Individual components 里加上 **Windows Driver Kit**（提供 `WindowsUserModeDriver10.0` 平台工具集）。这个组件不含 UMDF/IddCx 头文件和库，它们来自 NuGet 版 WDK（`packages.config`），构建前先还原：
 
 ```powershell
-nuget restore packages.config -PackagesDirectory packages   # 可选，CI 推荐
+# nuget.exe: winget install Microsoft.NuGet，或从 https://dist.nuget.org 下载
+nuget restore packages.config -PackagesDirectory packages
 msbuild EpIdd.sln /p:Configuration=Release /p:Platform=x64
 ```
 
+命令行构建要用 64 位 MSBuild（`MSBuild\Current\Bin\amd64\MSBuild.exe`，VS IDE 内置的就是 64 位）。32 位 MSBuild 会去 `bin\x86` 找 `stampinf.exe`/`drvcat.exe`，NuGet 版 WDK 里没有。
+
 输出在 `build\x64\<Configuration>\`，驱动包（`EpIdd.inf`、`EpIdd.dll`、`EpIdd.cat`）在 `build\x64\<Configuration>\EpIdd\`。
 
-- Debug：用 WDK 自动生成的测试证书签名（`SignMode=TestSign`）。
+构建时 INF 只做 InfVerif 基础检查：WDK 默认的签名模式规则会拒绝显式的 WUDFRd `AddService`（错误 2084），而 Windows 10 必须用这种写法（替代它的 `WudfRd.inf` 只在 Windows 11 上有）。
+
+- Debug：用 WDK 自动生成的测试证书签名（`SignMode=TestSign`），证书在 `build\x64\Debug\EpIdd.cer`。
 - Release：不签名（`SignMode=Off`），交给 SignPath 在 CI 里签 `.cat` 和 `.dll`。
 
 ## CI 与签名
@@ -57,7 +62,7 @@ epiddctl unplug
 epiddctl uninstall
 ```
 
-用测试证书签名的包：先把 WDK 生成的测试证书（输出目录里的 `.cer`）导入本机的 `Root` 和 `TrustedPublisher` 存储，再安装。这是用户态驱动，不需要开启测试签名模式（`bcdedit /set testsigning on`）。
+用测试证书签名的包：先把 WDK 生成的测试证书（`build\x64\Debug\EpIdd.cer`）导入本机的 `Root` 和 `TrustedPublisher` 存储，再安装。这是用户态驱动，不需要开启测试签名模式（`bcdedit /set testsigning on`）。
 
 ```powershell
 Import-Certificate -FilePath EpIdd.cer -CertStoreLocation Cert:\LocalMachine\Root

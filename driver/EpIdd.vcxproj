@@ -103,4 +103,18 @@
     <FilesToPackage Include="$(TargetPath)" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <!-- The WDK's built-in InfVerif step applies the signing-mode rules for
+       Desktop drivers, which reject the explicit WUDFRd AddService (error
+       2084). Windows 10 still needs that directive: WudfRd.inf, the
+       Include/Needs replacement, only ships with Windows 11. This driver does
+       not go through WHQL/attestation, so skip that step and run InfVerif's
+       basic checks on the stamped INF instead. -->
+  <PropertyGroup>
+    <SkipPackageVerification>true</SkipPackageVerification>
+    <EpIddInfVerifExe>$([MSBuild]::EnsureTrailingSlash('$(WDKContentRoot)'))tools\$(TargetPlatformVersion)\x64\infverif.exe</EpIddInfVerifExe>
+  </PropertyGroup>
+  <Target Name="EpIddInfVerif" AfterTargets="StampInf" BeforeTargets="PreBuildEvent" Condition="'@(Inf)' != ''">
+    <Exec Condition="Exists('$(EpIddInfVerifExe)')" Command="&quot;$(EpIddInfVerifExe)&quot; /v &quot;%(Inf.CopyOutput)&quot;" />
+    <Message Condition="!Exists('$(EpIddInfVerifExe)')" Importance="high" Text="infverif.exe not found at $(EpIddInfVerifExe); INF not verified." />
+  </Target>
 </Project>
